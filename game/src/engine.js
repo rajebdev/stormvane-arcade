@@ -2,6 +2,7 @@
 
 import { ARENA, BEACON_CONFIG, getWaveDefinition, PLAYER_CONFIG } from './config.js';
 import { ArcadeAudio } from './audio.js';
+import { EffectsManager } from './effects.js';
 import { InputController } from './input.js';
 import { ObstacleManager } from './obstacles.js';
 import { PlayerSkiff } from './player.js';
@@ -19,12 +20,11 @@ export class StormvaneEngine {
     this.obstacles = new ObstacleManager();
     this.player = new PlayerSkiff();
     this.scoring = new ScoreTracker();
+    this.effects = new EffectsManager();
     this.renderer = new ArcadeRenderer(canvas);
 
     this.mode = 'title'; // 'title' | 'playing' | 'paused' | 'gameover'
     this.beacons = [];
-    this.particles = [];
-    this.shockwaves = [];
     this.time = 0;
     this.hitStopTimer = 0;
     this.screenShake = 0;
@@ -112,8 +112,7 @@ export class StormvaneEngine {
     this.player.reset();
     this.obstacles.reset();
     this.scoring.reset();
-    this.particles = [];
-    this.shockwaves = [];
+    this.effects.reset();
     this.beacons = [];
     this.hitStopTimer = 0;
     this.screenShake = 0;
@@ -145,22 +144,9 @@ export class StormvaneEngine {
     if (this.player.triggerDash(dir.x, dir.y)) {
       this.audio.playDash();
       this.screenShake = Math.max(this.screenShake, 0.25);
-      this.emitBurst(this.player.x, this.player.y, '#5ef2ff', 14, 240, false);
-      this.emitShockwave(this.player.x, this.player.y, 82, '#5ef2ff', 4);
+      this.effects.emitBurst(this.player.x, this.player.y, '#5ef2ff', 14, 240, false);
+      this.effects.emitShockwave(this.player.x, this.player.y, 82, '#5ef2ff', 4);
     }
-  }
-
-  emitShockwave(x, y, maxRadius, color, lineWidth = 4) {
-    this.shockwaves.push({
-      x,
-      y,
-      radius: 12,
-      maxRadius,
-      color,
-      lineWidth,
-      life: 0.34,
-      maxLife: 0.34,
-    });
   }
 
   createBeacon() {
@@ -193,27 +179,6 @@ export class StormvaneEngine {
     this.beacons.push(this.createBeacon());
   }
 
-  emitBurst(x, y, color, count, speed, shard = false) {
-    for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = speed * (0.35 + Math.random() * 0.85);
-      const life = 0.28 + Math.random() * 0.36;
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        size: shard ? 5 + Math.random() * 5 : 3 + Math.random() * 4.5,
-        color,
-        life,
-        maxLife: life,
-        shard,
-        rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 9,
-      });
-    }
-  }
-
   step(dt) {
     this.time += dt;
 
@@ -225,7 +190,7 @@ export class StormvaneEngine {
     }
 
     if (this.mode !== 'playing') {
-      this.updateParticles(dt * 0.35);
+      this.effects.update(dt * 0.35, null, null);
       return;
     }
 
@@ -252,8 +217,8 @@ export class StormvaneEngine {
     this.obstacles.update(dt, waveDef, this.weather, this.player, (bolt) => {
       this.audio.playThunder();
       this.screenShake = Math.max(this.screenShake, 0.42);
-      this.emitBurst(bolt.x, bolt.y, '#ffe14d', 18, 280, false);
-      this.emitShockwave(bolt.x, bolt.y, bolt.radius * 1.65, '#ffe14d', 5);
+      this.effects.emitBurst(bolt.x, bolt.y, '#ffe14d', 18, 280, false);
+      this.effects.emitShockwave(bolt.x, bolt.y, bolt.radius * 1.65, '#ffe14d', 5);
     });
 
     const moveVec = this.input.getMoveVector(this.player.x, this.player.y);
@@ -264,13 +229,29 @@ export class StormvaneEngine {
     this.scoring.update(dt);
     this.updateBeacons(dt);
     this.resolveObstacleInteractions();
-    this.updateParticles(dt);
+    this.effects.update(dt, this.player, (ring) => {
+      this.player.dashCooldown = 0;
+      this.scoring.recordSlipstream(ring.x, ring.y);
+      this.audio.playBeacon(this.scoring.multiplier + 2, true);
+    });
   }
 
   updateBeacons(dt) {
+    const overdrivePull = this.scoring.multiplier >= 8;
     for (let i = this.beacons.length - 1; i >= 0; i--) {
       const b = this.beacons[i];
       b.timer -= dt;
+
+      // Subtle magnetic pull on Aether Cores while at x8 OVERDRIVE
+      if (overdrivePull) {
+        const dx = this.player.x - b.x;
+        const dy = this.player.y - b.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 10 && d < 210) {
+          b.x += (dx / d) * 140 * dt;
+          b.y += (dy / d) * 140 * dt;
+        }
+      }
 
       // Mark beacon as high-risk bonus if close to any active hazard
       b.inRiskZone = false;
@@ -285,8 +266,8 @@ export class StormvaneEngine {
       if (Math.hypot(this.player.x - b.x, this.player.y - b.y) < BEACON_CONFIG.pickupRadius) {
         this.scoring.recordBeacon(b.x, b.y, b.inRiskZone);
         this.audio.playBeacon(this.scoring.multiplier, b.inRiskZone);
-        this.emitBurst(b.x, b.y, b.inRiskZone ? '#ffd166' : '#4df9ff', 16, 260, true);
-        this.emitShockwave(b.x, b.y, b.inRiskZone ? 96 : 74, b.inRiskZone ? '#ffd166' : '#4df9ff', 3.5);
+        this.effects.emitBurst(b.x, b.y, b.inRiskZone ? '#ffd166' : '#4df9ff', 16, 260, true);
+        this.effects.emitShockwave(b.x, b.y, b.inRiskZone ? 96 : 74, b.inRiskZone ? '#ffd166' : '#4df9ff', 3.5);
         this.beacons.splice(i, 1);
 
         if (this.scoring.checkExtraLife(this.player, PLAYER_CONFIG.maxLivesCap)) {
@@ -297,7 +278,6 @@ export class StormvaneEngine {
           this.scoring.recordWaveClear(this.player.x, this.player.y - 28);
           this.audio.playWaveClear();
           this.beginWave(this.scoring.wave + 1, true);
-          // Clear immediate danger near player on wave advance
           this.obstacles.items = this.obstacles.items.filter(
             (ob) => Math.hypot(ob.x - this.player.x, ob.y - this.player.y) > 220,
           );
@@ -326,13 +306,14 @@ export class StormvaneEngine {
       const prox = this.obstacles.measureProximity(ob, this.player.x, this.player.y);
       if (!prox.lethal) continue;
 
-      // Dash-shatter check for hailstones & mines
-      if (this.player.isDashing && ob.shatterable && prox.dist < PLAYER_CONFIG.visualRadius + 12) {
-        this.scoring.recordShatter(ob.x, ob.y);
+      // Dash-shatter check for hailstones, mines, and Arc Pylons
+      if (this.player.isDashing && ob.shatterable && prox.dist < PLAYER_CONFIG.visualRadius + 14) {
+        const label = ob.shatterBonusLabel || 'SHATTER!';
+        this.scoring.recordShatter(prox.cx, prox.cy, label);
         this.audio.playShatter();
         this.screenShake = Math.max(this.screenShake, 0.36);
-        this.emitBurst(ob.x, ob.y, ob.ember ? '#ff9f1c' : '#90e0ef', 24, 350, true);
-        this.emitShockwave(ob.x, ob.y, 110, ob.ember ? '#ff9f1c' : '#80ffdb', 5);
+        this.effects.emitBurst(prox.cx, prox.cy, ob.ember ? '#ff9f1c' : '#80ffdb', 24, 350, true);
+        this.effects.emitShockwave(prox.cx, prox.cy, 118, ob.ember ? '#ff9f1c' : '#5ef2ff', 5);
         this.obstacles.items.splice(i, 1);
         continue;
       }
@@ -345,8 +326,8 @@ export class StormvaneEngine {
           this.screenShake = 0.85;
           this.scoring.multiplier = 1;
           this.scoring.chainTimer = 0;
-          this.emitBurst(this.player.x, this.player.y, '#ff4d6d', 28, 360, true);
-          this.emitShockwave(this.player.x, this.player.y, 125, '#ff4d6d', 6);
+          this.effects.emitBurst(this.player.x, this.player.y, '#ff4d6d', 28, 360, true);
+          this.effects.emitShockwave(this.player.x, this.player.y, 125, '#ff4d6d', 6);
 
           if (!this.player.alive) {
             this.scoring.recordDeath(ob.deathLabel, this.weather.profile.name);
@@ -354,41 +335,19 @@ export class StormvaneEngine {
             this.mode = 'gameover';
             this.audio.playGameOver();
           } else {
-            // Knock away non-barrier obstacle on surviving hit for fair recovery
-            if (ob.kind === 'mine' || ob.kind === 'hailstone') {
+            if (ob.kind === 'mine' || ob.kind === 'hailstone' || ob.kind === 'lance') {
               this.obstacles.items.splice(i, 1);
             }
           }
           break;
         }
       } else if (prox.dist < PLAYER_CONFIG.grazeRadius && ob.grazeCooldown <= 0) {
-        // Close-call GRAZE reward!
         ob.grazeCooldown = 0.48;
         this.player.addGrazeArc(prox.cx, prox.cy);
         this.scoring.recordGraze((this.player.x + prox.cx) * 0.5, (this.player.y + prox.cy) * 0.5);
         this.audio.playGraze();
-        this.emitBurst(prox.cx, prox.cy, '#ffd166', 6, 160, false);
+        this.effects.emitBurst(prox.cx, prox.cy, '#ffd166', 6, 160, false);
       }
-    }
-  }
-
-  updateParticles(dt) {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i];
-      pt.life -= dt;
-      pt.x += pt.vx * dt;
-      pt.y += pt.vy * dt;
-      pt.vx *= Math.exp(-3.4 * dt);
-      pt.vy *= Math.exp(-3.4 * dt);
-      pt.rot += pt.rotSpeed * dt;
-      if (pt.life <= 0) this.particles.splice(i, 1);
-    }
-    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
-      const sw = this.shockwaves[i];
-      sw.life -= dt;
-      const t = 1 - Math.max(0, sw.life / sw.maxLife);
-      sw.radius = 12 + (sw.maxRadius - 12) * (1 - (1 - t) ** 2);
-      if (sw.life <= 0) this.shockwaves.splice(i, 1);
     }
   }
 
@@ -398,8 +357,7 @@ export class StormvaneEngine {
       player: this.player,
       obstacles: this.obstacles,
       beacons: this.beacons,
-      particles: this.particles,
-      shockwaves: this.shockwaves,
+      effects: this.effects,
       scoring: this.scoring,
       mode: this.mode,
       screenShake: this.screenShake,

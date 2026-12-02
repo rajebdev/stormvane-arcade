@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-arcade-game-20261201-2000/rajebdev/stormvane-arcade/rank.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-arcade-game-20261201-2000)
 [![reward](https://make.fun/badge/best-arcade-game-20261201-2000/rajebdev/stormvane-arcade/reward.svg)](https://make.fun/bounty/best-arcade-game-20261201-2000?utm_source=github&utm_medium=readme&utm_campaign=best-arcade-game-20261201-2000)
 
-STORMVANE is an original single-screen arcade game where you pilot a nimble sky-skiff through shifting weather fronts (Clear Gale, Monsoon Thunderstorm, Arctic Blizzard, Sandstorm Squall, and Supercell), weaving past telegraphed lightning bolts, spinning turbine gates, shatterable hailstones, dust vortices, and tether mines to chain Aether Beacons and graze multipliers. Built with zero dependencies and procedural Web Audio SFX.
+STORMVANE is an original single-screen arcade game where you pilot a nimble sky-skiff across illustrated weather worlds (Clear Gale, Monsoon Thunderstorm, Arctic Blizzard, Sandstorm Squall, and Supercell), weaving past telegraphed lightning bolts, crackling Arc Pylons, spinning turbine gates, shatterable hailstones, Icicle Lances, dust vortices, and barrier gates while chaining Aether Beacons, Slipstream Boost Rings, and x8 Overdrive graze multipliers. Built with zero dependencies and procedural Web Audio SFX.
 
 ## Run it
 

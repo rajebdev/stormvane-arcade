@@ -99,10 +99,16 @@ export class ScoreTracker {
     return this.addPoints(SCORING_CONFIG.grazePoints, x, y - 16, 'GRAZE!', '#ffd166', 0.95);
   }
 
-  recordShatter(x, y) {
+  recordShatter(x, y, label = 'SHATTER!') {
     this.shatters += 1;
     this.bumpChain(1);
-    return this.addPoints(SCORING_CONFIG.shatterPoints, x, y - 14, 'SHATTER!', '#5ef2ff', 1.2);
+    const pts = label === 'ARC-BREAK!' ? SCORING_CONFIG.shatterPoints + 90 : SCORING_CONFIG.shatterPoints;
+    return this.addPoints(pts, x, y - 14, label, '#5ef2ff', 1.22);
+  }
+
+  recordSlipstream(x, y) {
+    this.bumpChain(1);
+    return this.addPoints(300, x, y - 18, 'SLIPSTREAM!', '#72efdd', 1.24);
   }
 
   recordWaveClear(x, y) {

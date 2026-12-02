@@ -103,6 +103,23 @@ export class ObstacleManager {
           this.items.splice(i, 1);
           continue;
         }
+      } else if (ob.kind === 'pylon') {
+        ob.x += ob.vx * dt;
+        ob.y += ob.vy * dt;
+        ob.angle += ob.spinSpeed * dt;
+        if (ob.age > ob.lifetime || this.isFarOutside(ob.x, ob.y, 180)) {
+          this.items.splice(i, 1);
+          continue;
+        }
+      } else if (ob.kind === 'lance') {
+        if (ob.telegraph === 0) {
+          ob.x += ob.vx * dt;
+          ob.y += ob.vy * dt;
+          if (this.isFarOutside(ob.x, ob.y, 160)) {
+            this.items.splice(i, 1);
+            continue;
+          }
+        }
       }
     }
   }
@@ -118,12 +135,14 @@ export class ObstacleManager {
       if (roll < 0.56) this.spawnMine(waveDef.speedScale);
       else this.spawnTurbine(waveDef.speedScale, player);
     } else if (id === 'MONSOON') {
-      if (roll < 0.42) this.spawnLightning(player);
-      else if (roll < 0.72) this.spawnTurbine(waveDef.speedScale, player);
+      if (roll < 0.36) this.spawnLightning(player);
+      else if (roll < 0.58) this.spawnArcPylon(waveDef.speedScale);
+      else if (roll < 0.8) this.spawnTurbine(waveDef.speedScale, player);
       else this.spawnMine(waveDef.speedScale * 1.1);
     } else if (id === 'BLIZZARD') {
-      if (roll < 0.54) this.spawnHailstone(waveDef.speedScale);
-      else if (roll < 0.78) this.spawnTurbine(waveDef.speedScale * 1.08, player);
+      if (roll < 0.44) this.spawnHailstone(waveDef.speedScale);
+      else if (roll < 0.66) this.spawnIcicleLance(waveDef.speedScale, player);
+      else if (roll < 0.84) this.spawnTurbine(waveDef.speedScale * 1.08, player);
       else this.spawnVortex(waveDef.speedScale * 0.95, true);
     } else if (id === 'SANDSTORM') {
       if (roll < 0.36) this.spawnVortex(waveDef.speedScale, false);
@@ -131,10 +150,11 @@ export class ObstacleManager {
       else this.spawnHailstone(waveDef.speedScale * 1.15, true);
     } else {
       // SUPERCELL mixes every signature hazard
-      if (roll < 0.28) this.spawnLightning(player);
-      else if (roll < 0.5) this.spawnHailstone(waveDef.speedScale * 1.1, Math.random() < 0.4);
-      else if (roll < 0.72) this.spawnVortex(waveDef.speedScale, false);
-      else if (roll < 0.88) this.spawnTurbine(waveDef.speedScale * 1.12, player);
+      if (roll < 0.22) this.spawnLightning(player);
+      else if (roll < 0.38) this.spawnArcPylon(waveDef.speedScale);
+      else if (roll < 0.54) this.spawnHailstone(waveDef.speedScale * 1.1, Math.random() < 0.4);
+      else if (roll < 0.7) this.spawnIcicleLance(waveDef.speedScale * 1.08, player);
+      else if (roll < 0.86) this.spawnVortex(waveDef.speedScale, false);
       else this.spawnBarrier(waveDef.speedScale * 1.05);
     }
   }
@@ -318,6 +338,62 @@ export class ObstacleManager {
     });
   }
 
+  spawnArcPylon(speedScale) {
+    if (this.items.filter((o) => o.kind === 'pylon').length >= 2) {
+      this.spawnMine(speedScale * 1.08);
+      return;
+    }
+    const fromLeft = Math.random() < 0.5;
+    const x = fromLeft ? -90 : ARENA.width + 90;
+    const y = ARENA.hudHeight + 145 + Math.random() * (ARENA.height - ARENA.hudHeight - 290);
+    const speed = (78 + Math.random() * 34) * speedScale;
+    this.items.push({
+      id: nextObstacleId++,
+      kind: 'pylon',
+      x,
+      y,
+      vx: fromLeft ? speed : -speed,
+      vy: (Math.random() - 0.5) * 34,
+      halfSpan: 92,
+      nodeRadius: 15,
+      angle: (Math.random() - 0.5) * 1.1,
+      spinSpeed: (Math.random() < 0.5 ? 1 : -1) * 0.42 * speedScale,
+      telegraph: 0.95,
+      maxTelegraph: 0.95,
+      age: 0,
+      lifetime: 14,
+      shatterable: true,
+      shatterBonusLabel: 'ARC-BREAK!',
+      grazeCooldown: 0,
+      deathLabel: 'SEVERED BY ARC PYLON BEAM',
+    });
+  }
+
+  spawnIcicleLance(speedScale, player) {
+    const fromLeft = Math.random() < 0.5;
+    const y = player
+      ? clamp(player.y + (Math.random() - 0.5) * 170, ARENA.hudHeight + 70, ARENA.height - 70)
+      : ARENA.hudHeight + 80 + Math.random() * (ARENA.height - ARENA.hudHeight - 160);
+    const speed = (580 + Math.random() * 140) * speedScale;
+    this.items.push({
+      id: nextObstacleId++,
+      kind: 'lance',
+      x: fromLeft ? 12 : ARENA.width - 12,
+      y,
+      vx: fromLeft ? speed : -speed,
+      vy: 0,
+      dir: fromLeft ? 1 : -1,
+      length: 84,
+      halfThickness: 9,
+      telegraph: 0.92,
+      maxTelegraph: 0.92,
+      age: 0,
+      shatterable: false,
+      grazeCooldown: 0,
+      deathLabel: 'IMPALED BY ICICLE LANCE',
+    });
+  }
+
   getVortexPull(px, py) {
     let fx = 0;
     let fy = 0;
@@ -398,6 +474,30 @@ export class ObstacleManager {
       }
       const dist = Math.hypot(dx, dy);
       return { lethal: true, dist, cx: clamp(px, ob.x - halfW, ob.x + halfW), cy };
+    }
+
+    if (ob.kind === 'pylon') {
+      if (ob.telegraph > 0) {
+        return { lethal: false, dist: Infinity, cx: ob.x, cy: ob.y };
+      }
+      const cos = Math.cos(ob.angle);
+      const sin = Math.sin(ob.angle);
+      const x1 = ob.x - cos * ob.halfSpan;
+      const y1 = ob.y - sin * ob.halfSpan;
+      const x2 = ob.x + cos * ob.halfSpan;
+      const y2 = ob.y + sin * ob.halfSpan;
+      const seg = distPointToSegment(px, py, x1, y1, x2, y2);
+      return { lethal: true, dist: seg.dist - 9, cx: seg.cx, cy: seg.cy };
+    }
+
+    if (ob.kind === 'lance') {
+      if (ob.telegraph > 0) {
+        return { lethal: false, dist: Infinity, cx: ob.x, cy: ob.y };
+      }
+      const x1 = ob.x - ob.dir * ob.length * 0.5;
+      const x2 = ob.x + ob.dir * ob.length * 0.5;
+      const seg = distPointToSegment(px, py, x1, ob.y, x2, ob.y);
+      return { lethal: true, dist: seg.dist - ob.halfThickness, cx: seg.cx, cy: seg.cy };
     }
 
     return { lethal: false, dist: Infinity, cx: ob.x, cy: ob.y };
